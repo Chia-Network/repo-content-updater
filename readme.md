@@ -24,7 +24,7 @@ Files listed under `default_files` are applied to every non-archived, non-fork r
 - The npm entry in the `dependabot.yml` template ignores semver-major `@types/node` updates so the types stay on the Node runtime in use (Node 24); minor and patch updates still arrive.
 - npm updates are grouped by default: one `global` group (`patterns: ["*"]`) puts every npm version update for a repo in a single PR. Set `DEPENDABOT_NPM_GROUP_UPDATES: "0"` in a repo's `var_overrides` to get one PR per package.
 
-`dep-review`, the dependency review workflow (a license gate and the action's default severity gate, plus OSV scanning of the PR's lockfiles, including transitive dependencies), is not a default. It ships through `group:base`.
+`dep-review`, the dependency review workflow (a license gate and the action's default severity gate, plus OSV scanning of the PR's lockfiles, including transitive dependencies), is not a default. It ships through `group:base`. Both jobs skip private repositories and repositories whose name ends in `-private`, because dependency review needs GitHub Code Security and OSV's SARIF upload is not available there.
 
 `dep-review` was briefly a default after #224 and no longer is. Repos in `group:base` move from `fail-on-severity: high` back to the action's default of `low`. Repos outside `group:base` that received it as a default keep their existing copy, still set to `high`; rcu no longer updates it and no longer removes the legacy cursor-review files there. To fix such a repo, add `group:base` or `dep-review` to its `managed-files` property, which rewrites the file, or delete the file by hand.
 

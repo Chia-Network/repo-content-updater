@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   dependency-review:
-    if: github.repository_owner == 'Chia-Network' && !github.event.repository.private
+    if: github.repository_owner == 'Chia-Network' && !github.event.repository.private && !endsWith(github.event.repository.name, '-private')
     runs-on: ubuntu-slim
     steps:
       - name: Checkout Repository
@@ -27,7 +27,7 @@ jobs:
           deny-licenses: "{{ .DEPENDABOT_DENY_LICENSES }}"
 
   osv-scanner:
-    if: github.repository_owner == 'Chia-Network'
+    if: github.repository_owner == 'Chia-Network' && !endsWith(github.event.repository.name, '-private')
     permissions:
       actions: read
       contents: read
