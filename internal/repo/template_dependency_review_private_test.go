@@ -44,14 +44,18 @@ func TestDependencyReviewSkipsPrivateRepositories(t *testing.T) {
 	if !strings.Contains(dependencyReview.Value, "github.repository_owner == 'Chia-Network'") {
 		t.Errorf("dependency-review if = %q, want the Chia-Network owner check", dependencyReview.Value)
 	}
+	if !strings.Contains(dependencyReview.Value, "!endsWith(github.event.repository.name, '-private')") {
+		t.Errorf("dependency-review if = %q, want it to skip repos whose name ends in -private", dependencyReview.Value)
+	}
 	assertUnquotedScalar(t, "dependency-review", dependencyReview)
 
 	osvScanner := mappingValue(mappingValue(jobs, "osv-scanner"), "if")
 	if osvScanner == nil || osvScanner.Kind != yaml.ScalarNode {
 		t.Fatal("osv-scanner job has no if scalar")
 	}
-	if osvScanner.Value != "github.repository_owner == 'Chia-Network'" {
-		t.Errorf("osv-scanner if = %q, want it unchanged", osvScanner.Value)
+	wantOSV := "github.repository_owner == 'Chia-Network' && !endsWith(github.event.repository.name, '-private')"
+	if osvScanner.Value != wantOSV {
+		t.Errorf("osv-scanner if = %q, want %q", osvScanner.Value, wantOSV)
 	}
 	assertUnquotedScalar(t, "osv-scanner", osvScanner)
 }
