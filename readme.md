@@ -83,6 +83,9 @@ A repo that opts in can require the
 `Dependency Artifact Review / dependency-artifact-review` check; no other
 managed workflow uses that name.
 
+Both jobs skip repositories whose name ends in `-private`; a skipped job reports
+success, so a required check does not block merges there.
+
 The workflow reads `CURSOR_API_KEY` from a Dependabot secret. Create it under
 Settings > Secrets > Dependabot; without it, every reviewable PR fails without
 a verdict. Manual `workflow_dispatch` runs read it from an Actions secret, so
