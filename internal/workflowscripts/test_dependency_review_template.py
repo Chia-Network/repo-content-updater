@@ -42,7 +42,7 @@ class DependencyReviewTemplateTest(unittest.TestCase):
 
     def test_keeps_the_dependency_review_job_at_the_default_severity(self) -> None:
         job = _job(self.workflow, "dependency-review")
-        self.assertIn("uses: actions/dependency-review-action@v5.0.0", job)
+        self.assertIn("uses: actions/dependency-review-action@v5.0.1", job)
         self.assertNotIn("fail-on-severity", job)
 
     def test_own_copy_and_config_have_no_severity_gate(self) -> None:
