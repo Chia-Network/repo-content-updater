@@ -401,6 +401,104 @@ class CheckNodeRuntimeTest(unittest.TestCase):
         self.assertNotIn("/comp/a/b/", proc.gh_log)
         self.assertNotIn("repos/acme/repo/contents/action.yml", proc.gh_log)
 
+    def test_composite_self_reference_resolves_to_own_repo_and_ref(self) -> None:
+        proc = self._run(
+            files={".github/workflows/x.yml": _workflow("acme/composite@v1")},
+            fixtures={
+                "repos/acme/composite/contents/action.yml": _composite("$/sub"),
+                "repos/acme/composite/contents/sub/action.yml": _manifest("node20"),
+            },
+        )
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn(
+            "::error file=.github/workflows/x.yml::Action acme/composite/sub@v1 uses unsupported Node runtime "
+            "node20 (via acme/composite@v1 -> acme/composite/sub@v1)",
+            proc.stdout,
+        )
+
+    def test_composite_self_reference_across_repos_uses_inner_repo(self) -> None:
+        proc = self._run(
+            files={".github/workflows/x.yml": _workflow("acme/a@v1")},
+            fixtures={
+                "repos/acme/a/contents/action.yml": _composite("other/b@v2"),
+                "repos/other/b/contents/action.yml": _composite("$/inner"),
+                "repos/other/b/contents/inner/action.yml": _manifest("node20"),
+            },
+        )
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn(
+            "::error file=.github/workflows/x.yml::Action other/b/inner@v2 uses unsupported Node runtime node20 "
+            "(via acme/a@v1 -> other/b@v2 -> other/b/inner@v2)",
+            proc.stdout,
+        )
+
+    def test_composite_bare_self_reference_resolves_to_repo_root(self) -> None:
+        for uses in ("$/", "$///"):
+            with self.subTest(uses=uses):
+                proc = self._run(
+                    files={".github/workflows/x.yml": _workflow("acme/c/comp@v1")},
+                    fixtures={
+                        "repos/acme/c/contents/comp/action.yml": _composite(uses),
+                        "repos/acme/c/contents/action.yml": _manifest("node20"),
+                    },
+                    gh_log=True,
+                )
+                self.assertEqual(proc.returncode, 1, proc.stderr)
+                self.assertIn(
+                    "::error file=.github/workflows/x.yml::Action acme/c@v1 uses unsupported Node runtime "
+                    "node20 (via acme/c/comp@v1 -> acme/c@v1)",
+                    proc.stdout,
+                )
+                self.assertIn("repos/acme/c/contents/action.yml", proc.gh_log)
+
+    def test_root_composite_bare_self_reference_hits_cycle_guard(self) -> None:
+        proc = self._run(
+            files={".github/workflows/x.yml": _workflow("acme/c@v1")},
+            fixtures={"repos/acme/c/contents/action.yml": _composite("$/")},
+            gh_log=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("Skipping circular composite reference acme/c@v1", proc.stdout)
+        self.assertNotIn("::error", proc.stdout)
+        self.assertEqual(
+            proc.gh_log.splitlines().count("repos/acme/c/contents/action.yml"),
+            1,
+            proc.gh_log,
+        )
+
+    def test_trailing_slash_reference_is_canonicalized(self) -> None:
+        proc = self._run(
+            files={".github/workflows/x.yml": _workflow("acme/repo/sub/@v1")},
+            fixtures={"repos/acme/repo/contents/sub/action.yml": _manifest("node20")},
+            gh_log=True,
+        )
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn("repos/acme/repo/contents/sub/action.yml", proc.gh_log)
+        self.assertNotIn("//", proc.gh_log)
+
+    def test_trailing_slash_nested_reference_is_canonicalized(self) -> None:
+        proc = self._run(
+            files={".github/workflows/x.yml": _workflow("acme/composite@v1")},
+            fixtures={
+                "repos/acme/composite/contents/action.yml": _composite("acme/repo/sub/@v1"),
+                "repos/acme/repo/contents/sub/action.yml": _manifest("node20"),
+            },
+            gh_log=True,
+        )
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertNotIn("//", proc.gh_log)
+
+    def test_composite_self_reference_with_trailing_slash_works(self) -> None:
+        proc = self._run(
+            files={".github/workflows/x.yml": _workflow("acme/composite@v1")},
+            fixtures={
+                "repos/acme/composite/contents/action.yml": _composite("$/sub/"),
+                "repos/acme/composite/contents/sub/action.yml": _manifest("node20"),
+            },
+        )
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn("Action acme/composite/sub@v1 uses unsupported Node runtime node20", proc.stdout)
+
     def test_composite_with_node24_and_shell_steps_passes(self) -> None:
         proc = self._run(
             files={".github/workflows/x.yml": _workflow("acme/composite@v1")},

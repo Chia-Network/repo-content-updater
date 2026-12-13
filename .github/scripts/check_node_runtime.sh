@@ -48,6 +48,9 @@ parse_action() {
   repo="${rest%%/*}"
   path=""
   [[ "$rest" == */* ]] && path="${rest#*/}"
+  while [[ "$path" == */ ]]; do
+    path="${path%/}"
+  done
   parsed_owner="$owner"
   parsed_repo="$repo"
   parsed_path="$path"
@@ -151,6 +154,16 @@ check_composite() {
     [[ "${child%@*}" == */.github/workflows/* ]] && continue
     if [[ "$child" == ./* || "$child" == . ]]; then
       continue
+    fi
+    if [[ "$child" == '$/'* ]]; then
+      child="${child#'$/'}"
+      while [[ "$child" == /* ]]; do
+        child="${child#/}"
+      done
+      while [[ "$child" == */ ]]; do
+        child="${child%/}"
+      done
+      child="${owner}/${repo}${child:+/$child}@${ref}"
     fi
     [[ "$child" != *@* ]] && continue
     child_depth=$((depth + 1))
