@@ -38,12 +38,12 @@ func TestDependabotWithAllManifestsMatchesFullTemplate(t *testing.T) {
 		"package.json",
 		"Cargo.toml",
 		"Package.swift",
-		"Dockerfile",
 		"main.tf",
 		"App.csproj",
 	} {
 		writeDependabotTestFile(t, repoDir, manifest, "")
 	}
+	writeDependabotTestFile(t, repoDir, "Dockerfile", testDockerfile)
 	writeDependabotTestFile(t, repoDir, filepath.Join(".github", "workflows", "test.yml"), "")
 
 	vars, err := DependabotVarsForRepo(repoDir, cfg.Variables, nil)
@@ -534,6 +534,76 @@ func TestDependabotNugetSolutionProjectVariants(t *testing.T) {
 	}
 }
 
+func TestDependabotDockerPinnedDirectoryRequiresVersionedFrom(t *testing.T) {
+	tests := []struct {
+		name       string
+		dockerfile string
+		want       string
+	}{
+		{name: "ARG base image stays disabled", dockerfile: "ARG BASE=python:3.13\nFROM ${BASE}\n", want: "0"},
+		{name: "tagged base image enables docker", dockerfile: testDockerfile, want: "1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repoDir := t.TempDir()
+			writeDependabotTestFile(t, repoDir, "package.json", "{}")
+			writeDependabotTestFile(t, repoDir, filepath.Join("docker", "Dockerfile"), tt.dockerfile)
+
+			vars, err := DependabotEcosystemVars(repoDir, map[string]string{
+				"DEPENDABOT_DOCKER_DIRECTORIES": `["/docker"]`,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := vars["DEPENDABOT_DOCKER_ENABLED"]; got != tt.want {
+				t.Fatalf("DEPENDABOT_DOCKER_ENABLED = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// The cases follow FROM_LINE in Dependabot's Docker file parser.
+func TestDependabotDockerfileFromLineVariants(t *testing.T) {
+	const digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	tests := []struct {
+		name       string
+		dockerfile string
+		want       string
+	}{
+		{name: "tag", dockerfile: "FROM python:3.13\n", want: "1"},
+		{name: "tag and stage name", dockerfile: "FROM python:3.13-slim AS build\n", want: "1"},
+		{name: "lowercase from", dockerfile: "from python:3.13\n", want: "1"},
+		{name: "digest", dockerfile: "FROM python@sha256:" + digest + "\n", want: "1"},
+		{name: "registry, port and tag", dockerfile: "FROM ghcr.io:443/chia-network/chia:2.5.0\n", want: "1"},
+		{name: "platform flag", dockerfile: "FROM --platform=$BUILDPLATFORM golang:1.24 AS build\n", want: "1"},
+		{name: "one tagged stage among ARG stages", dockerfile: "ARG V=3.13\nFROM python:${V} AS build\nFROM debian:bookworm-slim\n", want: "1"},
+		{name: "ARG tag", dockerfile: "ARG V=3.13\nFROM python:${V}\n", want: "0"},
+		{name: "ARG tag with suffix", dockerfile: "ARG V=3.13\nFROM python:${V}-slim\n", want: "0"},
+		{name: "ARG registry", dockerfile: "ARG REGISTRY=ghcr.io\nFROM ${REGISTRY}/python:3.13\n", want: "0"},
+		{name: "untagged image", dockerfile: "FROM quay.io/pypa/manylinux_2_28_x86_64\n", want: "0"},
+		{name: "registry port without a tag", dockerfile: "FROM registry.example.com:5000/app\n", want: "0"},
+		{name: "scratch and stage references", dockerfile: "FROM scratch AS base\nFROM base\n", want: "0"},
+		{name: "indented FROM", dockerfile: "  FROM python:3.13\n", want: "0"},
+		{name: "commented FROM", dockerfile: "# FROM python:3.13\n", want: "0"},
+		{name: "empty", dockerfile: "", want: "0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repoDir := t.TempDir()
+			writeDependabotTestFile(t, repoDir, "package.json", "{}")
+			writeDependabotTestFile(t, repoDir, filepath.Join("svc", "Dockerfile"), tt.dockerfile)
+
+			vars, err := DependabotEcosystemVars(repoDir, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := vars["DEPENDABOT_DOCKER_ENABLED"]; got != tt.want {
+				t.Fatalf("DEPENDABOT_DOCKER_ENABLED = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func loadDependabotTestConfig(t *testing.T) *config.Config {
 	t.Helper()
 	cfg, err := config.LoadConfig(filepath.Join("..", "..", "config.yaml"))
@@ -572,6 +642,9 @@ func renderedDependabotEcosystems(t *testing.T, raw []byte) string {
 	}
 	return strings.Join(ecosystems, ",")
 }
+
+// testDockerfile is a Dockerfile with a base image Dependabot can update.
+const testDockerfile = "FROM python:3.13\n"
 
 func writeDependabotTestFile(t *testing.T, root, relative, content string) {
 	t.Helper()

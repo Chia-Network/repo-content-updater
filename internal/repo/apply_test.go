@@ -264,8 +264,12 @@ func TestDefaultDependabotDiscoversNestedManifests(t *testing.T) {
 		{
 			name:      "dockerfiles in two services",
 			manifests: []string{"services/api/Dockerfile", "web/Dockerfile"},
-			want:      "github-actions,docker",
-			dirs:      map[string][]string{"docker": {"/services/api", "/web"}},
+			contents: map[string]string{
+				"services/api/Dockerfile": testDockerfile,
+				"web/Dockerfile":          testDockerfile,
+			},
+			want: "github-actions,docker",
+			dirs: map[string][]string{"docker": {"/services/api", "/web"}},
 		},
 		{
 			name:      "terraform below the root",
@@ -342,11 +346,39 @@ func TestDefaultDependabotDiscoversNestedManifests(t *testing.T) {
 		{
 			name:      "unusual directory names stay one list entry each",
 			manifests: []string{"a \"b\" #c: d/Dockerfile", "e\nf/Dockerfile"},
-			want:      "github-actions,docker",
-			dirs:      map[string][]string{"docker": {"/a \"b\" #c: d", "/e\nf"}},
+			contents: map[string]string{
+				"a \"b\" #c: d/Dockerfile": testDockerfile,
+				"e\nf/Dockerfile":          testDockerfile,
+			},
+			want: "github-actions,docker",
+			dirs: map[string][]string{"docker": {"/a \"b\" #c: d", "/e\nf"}},
+		},
+		{
+			name:      "dockerfiles with only ARG base images stay off",
+			manifests: []string{"Dockerfile"},
+			contents: map[string]string{
+				"Dockerfile": "ARG CHIA_PYTHON_VERSION=3.13\nFROM python:${CHIA_PYTHON_VERSION} AS chia_build\nFROM python:${CHIA_PYTHON_VERSION}-slim\n",
+			},
+			want: "github-actions",
+		},
+		{
+			name:      "directories without a versioned base image are not listed",
+			manifests: []string{"ubuntu/Dockerfile", "pgbouncer/Dockerfile", "manylinux/Dockerfile"},
+			contents: map[string]string{
+				"ubuntu/Dockerfile":    "FROM ubuntu:24.04\n",
+				"pgbouncer/Dockerfile": "ARG ALPINE_VERSION=3.22\nFROM alpine:${ALPINE_VERSION}\n",
+				"manylinux/Dockerfile": "FROM quay.io/pypa/manylinux_2_28_x86_64\n",
+			},
+			want: "github-actions,docker",
+			dirs: map[string][]string{"docker": {"/ubuntu"}},
 		},
 		{name: "containerfile only stays off", manifests: []string{"Containerfile"}, want: "github-actions"},
-		{name: "vendored dockerfiles are ignored", manifests: []string{"node_modules/pkg/Dockerfile"}, want: "github-actions"},
+		{
+			name:      "vendored dockerfiles are ignored",
+			manifests: []string{"node_modules/pkg/Dockerfile"},
+			contents:  map[string]string{"node_modules/pkg/Dockerfile": testDockerfile},
+			want:      "github-actions",
+		},
 		{name: "workflows and a root go.mod", manifests: []string{"go.mod"}, want: "gomod,github-actions"},
 	}
 	for _, tt := range tests {
@@ -372,18 +404,18 @@ func TestDefaultDependabotDiscoversNestedManifests(t *testing.T) {
 		})
 	}
 
-	listEcosystems := []struct{ ecosystem, directoriesVar, manifest string }{
-		{"github-actions", "DEPENDABOT_ACTIONS_DIRECTORIES", "action.yml"},
-		{"docker", "DEPENDABOT_DOCKER_DIRECTORIES", "Dockerfile"},
-		{"terraform", "DEPENDABOT_TERRAFORM_DIRECTORIES", "main.tf"},
-		{"nuget", "DEPENDABOT_NUGET_DIRECTORIES", "App.csproj"},
+	listEcosystems := []struct{ ecosystem, directoriesVar, manifest, content string }{
+		{"github-actions", "DEPENDABOT_ACTIONS_DIRECTORIES", "action.yml", ""},
+		{"docker", "DEPENDABOT_DOCKER_DIRECTORIES", "Dockerfile", testDockerfile},
+		{"terraform", "DEPENDABOT_TERRAFORM_DIRECTORIES", "main.tf", ""},
+		{"nuget", "DEPENDABOT_NUGET_DIRECTORIES", "App.csproj", ""},
 	}
 	for _, tc := range listEcosystems {
 		for _, pin := range []string{`["/pinned"]`, "/pinned", " /pinned "} {
 			t.Run(tc.ecosystem+" pinned directories "+pin+" render as a list", func(t *testing.T) {
 				repo := t.TempDir()
-				writeDependabotTestFile(t, repo, filepath.Join("pinned", tc.manifest), "")
-				writeDependabotTestFile(t, repo, filepath.Join("other", tc.manifest), "")
+				writeDependabotTestFile(t, repo, filepath.Join("pinned", tc.manifest), tc.content)
+				writeDependabotTestFile(t, repo, filepath.Join("other", tc.manifest), tc.content)
 				vars, err := DependabotVarsForRepo(repo, cfg.Variables, map[string]string{tc.directoriesVar: pin})
 				if err != nil {
 					t.Fatal(err)

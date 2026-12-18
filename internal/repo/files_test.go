@@ -178,6 +178,7 @@ func TestDefaultDependabotRendersDetectedEcosystems(t *testing.T) {
 	tests := []struct {
 		name      string
 		manifests []string
+		contents  map[string]string
 		overrides map[string]string
 		want      string
 	}{
@@ -185,7 +186,20 @@ func TestDefaultDependabotRendersDetectedEcosystems(t *testing.T) {
 		{name: "go", manifests: []string{"go.mod"}, want: "gomod,github-actions"},
 		{name: "python", manifests: []string{"pyproject.toml"}, want: "pip,github-actions"},
 		{name: "node", manifests: []string{"package.json"}, want: "github-actions,npm"},
-		{name: "docker", manifests: []string{"Dockerfile"}, want: "github-actions,docker"},
+		{
+			name:      "docker",
+			manifests: []string{"Dockerfile"},
+			contents:  map[string]string{"Dockerfile": testDockerfile},
+			want:      "github-actions,docker",
+		},
+		{
+			name:      "docker with only ARG base images",
+			manifests: []string{"Dockerfile"},
+			contents: map[string]string{
+				"Dockerfile": "ARG PYTHON_VERSION=3.13\nFROM python:${PYTHON_VERSION} AS build\nFROM python:${PYTHON_VERSION}-slim\n",
+			},
+			want: "github-actions",
+		},
 		{name: "terraform", manifests: []string{".terraform.lock.hcl"}, want: "github-actions,terraform"},
 		{name: "nuget", manifests: []string{"App.csproj"}, want: "github-actions,nuget"},
 		{
@@ -200,7 +214,7 @@ func TestDefaultDependabotRendersDetectedEcosystems(t *testing.T) {
 			repoName := strings.ReplaceAll(tt.name, " ", "-")
 			writeDependabotTestFile(t, repoDir(repoName), workflow, "")
 			for _, manifest := range tt.manifests {
-				writeDependabotTestFile(t, repoDir(repoName), manifest, "")
+				writeDependabotTestFile(t, repoDir(repoName), manifest, tt.contents[manifest])
 			}
 			rendered, err := content.renderManagedFile(repoName, asDefault, fileinfo, cfg, Config{VarOverrides: tt.overrides})
 			if err != nil {
