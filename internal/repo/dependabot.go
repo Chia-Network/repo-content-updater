@@ -33,7 +33,8 @@ const dependabotTemplateName = "dependabot.yml"
 // directories are discovered from the whole tree and written back to
 // directoriesVar as a JSON list. A directory matching rootCovers at the root
 // stands for the whole tree. A NuGet solution only counts when it lists a C#,
-// F# or VB project.
+// F# or VB project. A Dockerfile only counts when Dependabot can read a base
+// image version from one of its FROM lines.
 //
 // manifestQualifier, when set, decides whether a matched manifest file counts.
 // It receives the resolved file path and propagates read errors.
@@ -110,12 +111,13 @@ var dependabotEcosystems = []dependabotEcosystem{
 		listDirectories: true,
 	},
 	{
-		name:            "docker",
-		enabledVar:      "DEPENDABOT_DOCKER_ENABLED",
-		directoriesVar:  "DEPENDABOT_DOCKER_DIRECTORIES",
-		manifests:       []string{"Dockerfile", "Dockerfile.*", "*.dockerfile"},
-		discover:        true,
-		listDirectories: true,
+		name:              "docker",
+		enabledVar:        "DEPENDABOT_DOCKER_ENABLED",
+		directoriesVar:    "DEPENDABOT_DOCKER_DIRECTORIES",
+		manifests:         []string{"Dockerfile", "Dockerfile.*", "*.dockerfile"},
+		discover:          true,
+		listDirectories:   true,
+		manifestQualifier: dockerfileHasVersionedFrom,
 	},
 	{
 		name:            "terraform",
@@ -565,6 +567,38 @@ func solutionListsManagedProject(filePath string) (bool, error) {
 		}
 		switch strings.ToLower(filepath.Ext(match[1])) {
 		case ".csproj", ".fsproj", ".vbproj":
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// dockerFromLine is FROM_LINE of Dependabot's Docker file parser
+// (dependabot-core docker/lib/dependabot/docker/file_parser.rb). Dependabot
+// skips a FROM line without a literal tag or digest, such as
+// `FROM python:${PYTHON_VERSION}`: it does not substitute ARG values.
+var dockerFromLine = func() *regexp.Regexp {
+	const (
+		domainComponent = `(?:[[:alnum:]]|[[:alnum:]][[:alnum:]-]*[[:alnum:]])`
+		domain          = domainComponent + `(?:\.` + domainComponent + `)+`
+		registry        = domain + `(?::\d+)?`
+		nameComponent   = `[a-z\d]+(?:(?:[._]|__|-*)[a-z\d]+)*`
+		image           = nameComponent + `(?:/` + nameComponent + `)*`
+	)
+	return regexp.MustCompile(`^(?i:FROM)\s+(?:--platform=\S+\s+)?(?:` + registry + `/)?` + image +
+		`(?::(?P<tag>\w[\w.-]{0,127}))?(?:@sha256:(?P<digest>[0-9a-f]{64}))?`)
+}()
+
+// dockerfileHasVersionedFrom reports whether a Dockerfile has a FROM line
+// that Dependabot turns into a dependency, one with a tag or digest.
+func dockerfileHasVersionedFrom(filePath string) (bool, error) {
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return false, err
+	}
+	tag, digest := dockerFromLine.SubexpIndex("tag"), dockerFromLine.SubexpIndex("digest")
+	for _, line := range strings.Split(string(data), "\n") {
+		if match := dockerFromLine.FindStringSubmatch(line); match != nil && (match[tag] != "" || match[digest] != "") {
 			return true, nil
 		}
 	}
