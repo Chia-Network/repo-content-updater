@@ -53,7 +53,7 @@ class DependencyReviewTemplateTest(unittest.TestCase):
 
     def test_runs_osv_scanner_on_pull_request_lockfiles(self) -> None:
         job = _job(self.workflow, "osv-scanner")
-        self.assertIn(f"uses: {_OSV_WORKFLOW}@v2.7.0", job)
+        self.assertIn(f"uses: {_OSV_WORKFLOW}@v2.8.1", job)
         self.assertIn("-r\n        ./", job)
         self.assertIn("upload-sarif: false", job)
 
